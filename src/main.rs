@@ -10,7 +10,9 @@ use std::io::{self, BufRead};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+#[cfg(not(target_arch="wasm32"))]
+use std::time::Instant;
 
 type BB = u64;
 
@@ -553,7 +555,11 @@ impl Board {
             if self.bb[c][PAWN] | self.bb[c][ROOK] | self.bb[c][QUEEN] != 0 { return false; }
         }
         let minors = |c: usize| (self.bb[c][KNIGHT] | self.bb[c][BISHOP]).count_ones();
-        minors(WHITE) <= 1 && minors(BLACK) <= 1
+        if minors(WHITE) + minors(BLACK) <= 1 { return true; }
+        if self.bb[WHITE][KNIGHT] | self.bb[BLACK][KNIGHT] != 0 { return false; }
+        let bishops = self.bb[WHITE][BISHOP] | self.bb[BLACK][BISHOP];
+        let dark: u64 = 0xaa55aa55aa55aa55;
+        bishops & dark == 0 || bishops & !dark == 0
     }
 }
 
@@ -1034,7 +1040,7 @@ impl Searcher {
     }
 
     /// Runs a full search and prints `info` lines and `bestmove`.
-    fn go(&mut self, root: &Board, lim: Limits) {
+    fn go(&mut self, root: &Board, lim: Limits) -> Move {
         self.start = Instant::now();
         self.nodes = 0;
         self.stopped = false;
@@ -1099,6 +1105,7 @@ impl Searcher {
             while !self.stop.load(Ordering::Relaxed) { thread::sleep(Duration::from_millis(5)); }
         }
         println!("bestmove {}", best_move.uci());
+        best_move
     }
 }
 
@@ -1342,6 +1349,13 @@ mod tests {
     fn fen_roundtrip() {
         let fen = "r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1";
         assert_eq!(Board::from_fen(fen).unwrap().to_fen(), fen);
+    }
+
+    #[test]
+    fn two_knights_on_opposite_sides_can_still_mate() {
+        let board = Board::from_fen("8/8/8/8/8/1N6/n1K5/k7 b - - 0 1").unwrap();
+        assert!(!board.insufficient_material());
+        assert!(board.in_check(BLACK) && board.gen_legal().is_empty());
     }
 
     #[test]

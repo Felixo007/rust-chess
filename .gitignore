@@ -10,3 +10,5 @@ release/
 *.glb
 *.mp3
 .DS_Store
+
+web/*.wasm
